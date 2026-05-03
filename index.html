@@ -1,0 +1,1321 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta
+    name="viewport"
+    content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover"
+  />
+  <title>Global Command 1942 — MapLibre Globe Game Board</title>
+
+  <!-- Open-source map engine -->
+  <link
+    href="https://cdn.jsdelivr.net/npm/maplibre-gl@5/dist/maplibre-gl.css"
+    rel="stylesheet"
+  />
+  <script src="https://cdn.jsdelivr.net/npm/maplibre-gl@5/dist/maplibre-gl.js"></script>
+
+  <!-- TopoJSON converter for Natural Earth / World Atlas country polygons -->
+  <script src="https://cdn.jsdelivr.net/npm/topojson-client@3/dist/topojson-client.min.js"></script>
+
+  <style>
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html,
+    body {
+      margin: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #020711;
+      color: #f8f4e8;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      overscroll-behavior: none;
+    }
+
+    #app {
+      position: relative;
+      width: 100vw;
+      height: 100dvh;
+      overflow: hidden;
+      background: #020711;
+    }
+
+    #map {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      background: #020711;
+    }
+
+    .maplibregl-canvas {
+      outline: none;
+    }
+
+    .maplibregl-ctrl-bottom-left,
+    .maplibregl-ctrl-bottom-right {
+      display: none;
+    }
+
+    .topHud {
+      position: absolute;
+      z-index: 30;
+      top: 0;
+      left: 0;
+      right: 0;
+      padding: calc(env(safe-area-inset-top) + 7px) 9px 7px;
+      background: linear-gradient(180deg, rgba(4,8,16,.95), rgba(4,8,16,.72));
+      border-bottom: 1px solid rgba(255,255,255,.12);
+      backdrop-filter: blur(18px);
+      pointer-events: auto;
+    }
+
+    .hudCard {
+      display: grid;
+      grid-template-columns: 1fr auto;
+      gap: 8px;
+      align-items: center;
+      padding: 9px 10px;
+      border: 1px solid rgba(255,255,255,.14);
+      border-radius: 17px;
+      background: rgba(12,17,28,.78);
+    }
+
+    .brand strong {
+      display: block;
+      font-size: 11px;
+      letter-spacing: .13em;
+      text-transform: uppercase;
+    }
+
+    .brand span {
+      display: block;
+      margin-top: 3px;
+      font-size: 10.5px;
+      color: #a7b1bf;
+      line-height: 1.25;
+    }
+
+    .buttonRow {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+    }
+
+    button {
+      appearance: none;
+      border: 1px solid rgba(255,255,255,.20);
+      background: rgba(255,255,255,.10);
+      color: #f8f4e8;
+      border-radius: 13px;
+      padding: 8px 10px;
+      font-weight: 900;
+      font-size: 12px;
+      cursor: pointer;
+    }
+
+    button:active {
+      transform: scale(.96);
+      background: rgba(255,255,255,.18);
+    }
+
+    .scaleRow {
+      margin-top: 5px;
+      display: flex;
+      gap: 8px;
+      align-items: center;
+      font-size: 10px;
+      color: #a7b1bf;
+    }
+
+    .ramp {
+      display: flex;
+      gap: 3px;
+    }
+
+    .ramp span {
+      width: 18px;
+      height: 8px;
+      border-radius: 5px;
+      border: 1px solid rgba(255,255,255,.24);
+    }
+
+    .zoomControls {
+      position: absolute;
+      z-index: 32;
+      right: 12px;
+      top: calc(env(safe-area-inset-top) + 134px);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      pointer-events: auto;
+    }
+
+    .zoomControls button {
+      width: 56px;
+      height: 56px;
+      padding: 0;
+      border-radius: 50%;
+      font-size: 26px;
+      background: rgba(12,17,28,.82);
+      backdrop-filter: blur(16px);
+      box-shadow: 0 12px 40px rgba(0,0,0,.42);
+    }
+
+    .jumpBar {
+      position: absolute;
+      z-index: 32;
+      left: 10px;
+      right: 76px;
+      bottom: calc(env(safe-area-inset-bottom) + 54px);
+      display: flex;
+      gap: 6px;
+      overflow-x: auto;
+      padding: 4px;
+      pointer-events: auto;
+    }
+
+    .jumpBar button {
+      white-space: nowrap;
+      background: rgba(12,17,28,.78);
+      backdrop-filter: blur(16px);
+    }
+
+    .surfaceBadge {
+      position: absolute;
+      z-index: 31;
+      left: 50%;
+      top: calc(env(safe-area-inset-top) + 130px);
+      transform: translateX(-50%);
+      padding: 7px 10px;
+      border-radius: 999px;
+      background: rgba(8, 13, 22, .72);
+      border: 1px solid rgba(255,255,255,.15);
+      color: #d1d5db;
+      font-size: 11px;
+      pointer-events: none;
+      backdrop-filter: blur(14px);
+    }
+
+    .pieceMarker {
+      width: 80px;
+      height: 82px;
+      opacity: 0;
+      transform: scale(.82);
+      transition: opacity .18s, transform .18s;
+      pointer-events: none;
+    }
+
+    .piecesVisible .pieceMarker {
+      opacity: 1;
+      transform: scale(1);
+      pointer-events: auto;
+    }
+
+    .surfaceMode .pieceMarker {
+      transform: scale(1.18);
+    }
+
+    .coin {
+      position: absolute;
+      left: 13px;
+      top: 22px;
+      width: 50px;
+      height: 50px;
+      border-radius: 50%;
+      background: radial-gradient(circle at 35% 25%, #fff1b8, #c88f33 72%);
+      border: 2px solid #5a3d15;
+      box-shadow: 0 10px 22px rgba(0,0,0,.42);
+    }
+
+    .coin.c2 {
+      top: 27px;
+    }
+
+    .coin.c3 {
+      top: 32px;
+    }
+
+    .unitIcon {
+      position: absolute;
+      left: 14px;
+      top: 2px;
+      width: 48px;
+      height: 48px;
+      filter: drop-shadow(0 6px 4px rgba(0,0,0,.55));
+    }
+
+    .count {
+      position: absolute;
+      right: 1px;
+      bottom: 3px;
+      min-width: 28px;
+      height: 28px;
+      border-radius: 999px;
+      background: #111827;
+      border: 2px solid #fff;
+      color: #fff;
+      font-size: 13px;
+      font-weight: 900;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .markerName {
+      position: absolute;
+      left: 50%;
+      top: 70px;
+      transform: translateX(-50%);
+      white-space: nowrap;
+      color: #111827;
+      background: rgba(255,255,255,.9);
+      border-radius: 999px;
+      padding: 3px 8px;
+      font-size: 10px;
+      font-weight: 900;
+    }
+
+    .commandDrawer {
+      position: absolute;
+      z-index: 35;
+      left: 8px;
+      right: 8px;
+      bottom: calc(env(safe-area-inset-bottom) + 4px);
+      border-radius: 19px;
+      background: rgba(14,20,32,.96);
+      border: 1px solid rgba(255,255,255,.15);
+      backdrop-filter: blur(20px);
+      transform: translateY(calc(100% - 44px));
+      transition: transform .28s ease;
+      box-shadow: 0 30px 110px rgba(0,0,0,.65);
+      pointer-events: auto;
+    }
+
+    .commandDrawer.open {
+      transform: translateY(0);
+    }
+
+    .commandHandle {
+      height: 44px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 14px;
+      font-weight: 900;
+      letter-spacing: .08em;
+      text-transform: uppercase;
+      font-size: 12px;
+    }
+
+    .commandBody {
+      padding: 0 14px 14px;
+      display: grid;
+      gap: 10px;
+    }
+
+    .panel {
+      padding: 11px;
+      border-radius: 16px;
+      background: rgba(255,255,255,.06);
+      border: 1px solid rgba(255,255,255,.10);
+      color: #d1d5db;
+      font-size: 12px;
+      line-height: 1.35;
+    }
+
+    .piece {
+      display: inline-block;
+      padding: 8px 9px;
+      margin: 3px;
+      border-radius: 999px;
+      background: rgba(255,255,255,.12);
+      color: #fff;
+      font-weight: 900;
+      font-size: 11.5px;
+    }
+
+    .sideDrawer {
+      display: none;
+    }
+
+    #statusPill {
+      position: absolute;
+      z-index: 31;
+      left: 10px;
+      top: calc(env(safe-area-inset-top) + 132px);
+      max-width: 230px;
+      padding: 7px 9px;
+      border-radius: 12px;
+      background: rgba(8,13,22,.72);
+      border: 1px solid rgba(255,255,255,.12);
+      color: #d1d5db;
+      font-size: 10.5px;
+      pointer-events: none;
+      backdrop-filter: blur(14px);
+    }
+
+    @media (max-width: 430px) {
+      .hudCard {
+        grid-template-columns: 1fr;
+      }
+
+      .buttonRow {
+        justify-content: flex-start;
+      }
+    }
+
+    @media (orientation: landscape) {
+      .topHud,
+      .commandDrawer {
+        display: none;
+      }
+
+      .zoomControls {
+        top: 14px;
+        right: 64px;
+      }
+
+      .jumpBar {
+        left: 64px;
+        right: 86px;
+        bottom: 12px;
+      }
+
+      .surfaceBadge {
+        top: 14px;
+      }
+
+      #statusPill {
+        left: 64px;
+        top: 14px;
+      }
+
+      .sideDrawer {
+        display: block;
+        position: absolute;
+        z-index: 35;
+        top: calc(env(safe-area-inset-top) + 9px);
+        bottom: calc(env(safe-area-inset-bottom) + 9px);
+        width: 262px;
+        border-radius: 22px;
+        background: rgba(14,20,32,.96);
+        border: 1px solid rgba(255,255,255,.15);
+        backdrop-filter: blur(20px);
+        box-shadow: 0 25px 90px rgba(0,0,0,.55);
+        transition: transform .28s ease;
+        pointer-events: auto;
+      }
+
+      #leftHud {
+        left: calc(env(safe-area-inset-left) + 8px);
+        transform: translateX(calc(-100% + 48px));
+      }
+
+      #rightCommand {
+        right: calc(env(safe-area-inset-right) + 8px);
+        transform: translateX(calc(100% - 48px));
+      }
+
+      #leftHud.open,
+      #rightCommand.open {
+        transform: translateX(0);
+      }
+
+      .sideTab {
+        position: absolute;
+        top: 50%;
+        transform: translateY(-50%);
+        width: 48px;
+        height: 152px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        writing-mode: vertical-rl;
+        text-orientation: mixed;
+        letter-spacing: .12em;
+        font-weight: 900;
+        font-size: 11px;
+        background: rgba(255,255,255,.08);
+        border: 1px solid rgba(255,255,255,.14);
+      }
+
+      #leftHud .sideTab {
+        right: 0;
+        border-radius: 0 18px 18px 0;
+      }
+
+      #rightCommand .sideTab {
+        left: 0;
+        border-radius: 18px 0 0 18px;
+      }
+
+      .sideBody {
+        height: 100%;
+        padding: 16px 58px 16px 16px;
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+      }
+
+      #rightCommand .sideBody {
+        padding: 16px 16px 16px 58px;
+      }
+
+      h3 {
+        margin: 0;
+        font-size: 13px;
+        letter-spacing: .13em;
+        text-transform: uppercase;
+      }
+    }
+  </style>
+</head>
+
+<body>
+  <div id="app">
+    <div id="map"></div>
+
+    <div class="topHud">
+      <div class="hudCard">
+        <div class="brand">
+          <strong>Global Command 1942</strong>
+          <span id="statusText">
+            Open-source globe map. Drag, pinch, zoom, or jump to a power.
+          </span>
+          <div class="scaleRow">
+            <span id="modeText">GPT strength colour mode</span>
+            <div class="ramp">
+              <span style="background:#e8f2df"></span>
+              <span style="background:#b9d99d"></span>
+              <span style="background:#86bd72"></span>
+              <span style="background:#4e9857"></span>
+              <span style="background:#1f6f3d"></span>
+            </div>
+          </div>
+        </div>
+        <div class="buttonRow">
+          <button id="modeBtn">Mode</button>
+          <button id="fitBtn">Fit</button>
+          <button id="piecesBtn">Pieces</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="statusPill">Loading MapLibre globe, country polygons, and terrain tiles…</div>
+    <div class="surfaceBadge">Space overview → zoom to terrain → reveal stacked pieces</div>
+
+    <div class="zoomControls">
+      <button id="zoomInBtn">+</button>
+      <button id="zoomOutBtn">−</button>
+    </div>
+
+    <div class="jumpBar">
+      <button data-country="Germany">Germany</button>
+      <button data-country="USA">USA</button>
+      <button data-country="USSR">USSR</button>
+      <button data-country="Japan">Japan</button>
+      <button data-country="UK">UK</button>
+      <button data-country="Portugal">Portugal</button>
+    </div>
+
+    <div id="commandDrawer" class="commandDrawer">
+      <div id="commandHandle" class="commandHandle">
+        <span>Command Palette</span>
+        <span>▲</span>
+      </div>
+      <div class="commandBody">
+        <div class="panel">
+          <strong>Selected</strong>
+          <div id="selectedText">Zoom to a country, then tap a visible stack.</div>
+        </div>
+        <div class="panel">
+          <strong>Attack Move Pieces</strong><br><br>
+          <span class="piece">♟ Infantry</span>
+          <span class="piece">▣ Tank</span>
+          <span class="piece">✈ Fighter</span>
+          <span class="piece">⚓ Navy</span>
+        </div>
+      </div>
+    </div>
+
+    <aside id="leftHud" class="sideDrawer">
+      <div id="leftTab" class="sideTab">HUD</div>
+      <div class="sideBody">
+        <h3>Global Command 1942</h3>
+        <div class="panel">
+          Landscape mode: HUD is pinned left as a collapsed drawer. The map owns the screen until opened.
+        </div>
+        <div class="buttonRow">
+          <button id="modeBtn2">Mode</button>
+          <button id="fitBtn2">Fit</button>
+          <button id="piecesBtn2">Pieces</button>
+        </div>
+        <div class="panel" style="margin-top:auto;">
+          Colour modes: GPT strength scale or political/continent/neutral country colours.
+        </div>
+      </div>
+    </aside>
+
+    <aside id="rightCommand" class="sideDrawer">
+      <div id="rightTab" class="sideTab">COMMAND</div>
+      <div class="sideBody">
+        <h3>Command Palette</h3>
+        <div class="panel">
+          <strong>Selected</strong>
+          <div id="selectedText2">Zoom to a country, then tap a visible stack.</div>
+        </div>
+        <div class="panel">
+          <strong>Attack Move Pieces</strong><br><br>
+          <span class="piece">♟ Infantry</span>
+          <span class="piece">▣ Tank</span>
+          <span class="piece">✈ Fighter</span>
+          <span class="piece">⚓ Navy</span>
+        </div>
+      </div>
+    </aside>
+  </div>
+
+  <script>
+    const WORLD_ATLAS =
+      "https://cdn.jsdelivr.net/npm/world-atlas@2/countries-50m.json";
+
+    const OSM_TILES = [
+      "https://a.tile.openstreetmap.org/{z}/{x}/{y}.png",
+      "https://b.tile.openstreetmap.org/{z}/{x}/{y}.png",
+      "https://c.tile.openstreetmap.org/{z}/{x}/{y}.png"
+    ];
+
+    const OPENTOPO_TILES = [
+      "https://a.tile.opentopomap.org/{z}/{x}/{y}.png",
+      "https://b.tile.opentopomap.org/{z}/{x}/{y}.png",
+      "https://c.tile.opentopomap.org/{z}/{x}/{y}.png"
+    ];
+
+    const app = document.getElementById("app");
+    const selectedText = document.getElementById("selectedText");
+    const selectedText2 = document.getElementById("selectedText2");
+    const statusText = document.getElementById("statusText");
+    const statusPill = document.getElementById("statusPill");
+    const modeText = document.getElementById("modeText");
+
+    let colourMode = "strength";
+    let forcePieces = false;
+    let countryMarkers = [];
+
+    const powerMarkers = [
+      {
+        name: "Germany",
+        label: "Germany Tanks",
+        lon: 10.45,
+        lat: 51.16,
+        gpt: 18,
+        pieces: 7,
+        type: "tank",
+        colour: "#27272a",
+        zoom: 5.2
+      },
+      {
+        name: "USA",
+        label: "USA Air",
+        lon: -98.57,
+        lat: 39.82,
+        gpt: 20,
+        pieces: 9,
+        type: "air",
+        colour: "#1e3a8a",
+        zoom: 4.4
+      },
+      {
+        name: "USSR",
+        label: "USSR Infantry",
+        lon: 65.0,
+        lat: 60.0,
+        gpt: 19,
+        pieces: 8,
+        type: "infantry",
+        colour: "#8b1e1e",
+        zoom: 4.2
+      },
+      {
+        name: "Japan",
+        label: "Japan Navy",
+        lon: 138.25,
+        lat: 36.2,
+        gpt: 16,
+        pieces: 5,
+        type: "navy",
+        colour: "#7f1d1d",
+        zoom: 5.1
+      },
+      {
+        name: "UK",
+        label: "UK Fleet",
+        lon: -2.0,
+        lat: 54.0,
+        gpt: 15,
+        pieces: 4,
+        type: "navyBlue",
+        colour: "#1d4ed8",
+        zoom: 5.2
+      },
+      {
+        name: "Portugal",
+        label: "Portugal Neutral",
+        lon: -8.0,
+        lat: 39.5,
+        gpt: 2,
+        pieces: 1,
+        type: "neutral",
+        colour: "#57534e",
+        zoom: 5.4
+      }
+    ];
+
+    const strengthScores = {
+      "United States of America": 20,
+      "United States": 20,
+      "Russia": 19,
+      "Russian Federation": 19,
+      "Germany": 18,
+      "China": 18,
+      "Japan": 16,
+      "United Kingdom": 15,
+      "France": 14,
+      "India": 14,
+      "Italy": 12,
+      "Brazil": 10,
+      "Canada": 10,
+      "Australia": 9,
+      "Spain": 8,
+      "Turkey": 8,
+      "Mexico": 7,
+      "Portugal": 2
+    };
+
+    const axis = new Set(["Germany", "Italy", "Japan"]);
+    const allies = new Set([
+      "United States of America",
+      "United States",
+      "United Kingdom",
+      "Canada",
+      "Australia",
+      "New Zealand",
+      "France",
+      "India",
+      "China"
+    ]);
+
+    const neutrals = new Set([
+      "Portugal",
+      "Spain",
+      "Switzerland",
+      "Sweden",
+      "Ireland",
+      "Turkey",
+      "Afghanistan",
+      "Saudi Arabia",
+      "Yemen",
+      "Oman",
+      "Nepal",
+      "Bhutan",
+      "Iran",
+      "Iraq"
+    ]);
+
+    const continentBase = {
+      europe: "#b779a6",
+      africa: "#d4a84f",
+      asia: "#ca7a43",
+      northAmerica: "#6fb56e",
+      southAmerica: "#8f70b8",
+      oceania: "#68a99c",
+      neutral: "#eee08e"
+    };
+
+    const map = new maplibregl.Map({
+      container: "map",
+      center: [0, 20],
+      zoom: 1.15,
+      minZoom: 0.75,
+      maxZoom: 13,
+      pitch: 0,
+      bearing: 0,
+      attributionControl: true,
+      renderWorldCopies: false,
+      cooperativeGestures: false,
+      style: {
+        version: 8,
+        projection: { type: "globe" },
+        sources: {
+          osm: {
+            type: "raster",
+            tiles: OSM_TILES,
+            tileSize: 256,
+            attribution: "© OpenStreetMap contributors"
+          },
+          opentopo: {
+            type: "raster",
+            tiles: OPENTOPO_TILES,
+            tileSize: 256,
+            maxzoom: 17,
+            attribution:
+              "© OpenTopoMap contributors, SRTM | © OpenStreetMap contributors"
+          }
+        },
+        layers: [
+          {
+            id: "osm-base",
+            type: "raster",
+            source: "osm",
+            paint: {
+              "raster-opacity": [
+                "interpolate",
+                ["linear"],
+                ["zoom"],
+                0,
+                1,
+                5,
+                0.65,
+                8,
+                0.28
+              ]
+            }
+          },
+          {
+            id: "terrain-topo",
+            type: "raster",
+            source: "opentopo",
+            paint: {
+              "raster-opacity": [
+                "interpolate",
+                ["linear"],
+                ["zoom"],
+                3,
+                0,
+                5,
+                0.55,
+                8,
+                0.95
+              ]
+            }
+          }
+        ]
+      }
+    });
+
+    map.addControl(
+      new maplibregl.NavigationControl({
+        visualizePitch: true,
+        showCompass: true,
+        showZoom: false
+      }),
+      "top-right"
+    );
+
+    map.on("load", async () => {
+      if (map.setProjection) {
+        map.setProjection({ type: "globe" });
+      }
+
+      if (map.setFog) {
+        map.setFog({
+          range: [0.6, 10],
+          color: "#dbeafe",
+          "horizon-blend": 0.12,
+          "high-color": "#245bde",
+          "space-color": "#020711",
+          "star-intensity": 0.65
+        });
+      }
+
+      try {
+        map.addSource("terrain-dem", {
+          type: "raster-dem",
+          url: "https://demotiles.maplibre.org/terrain-tiles/tiles.json",
+          tileSize: 256
+        });
+        map.setTerrain({ source: "terrain-dem", exaggeration: 1.15 });
+      } catch (error) {
+        console.warn("Terrain DEM unavailable; continuing with topo tiles.", error);
+      }
+
+      await addCountryOverlay();
+      createPieceMarkers();
+      updateUiState();
+      statusPill.textContent =
+        "Ready: drag globe, pinch zoom, use country jumps, then tap pieces.";
+    });
+
+    async function addCountryOverlay() {
+      const response = await fetch(WORLD_ATLAS);
+      const topology = await response.json();
+      const geojson = topojson.feature(
+        topology,
+        topology.objects.countries
+      );
+
+      geojson.features.forEach((feature) => {
+        decorateFeature(feature);
+      });
+
+      map.addSource("countries", {
+        type: "geojson",
+        data: geojson
+      });
+
+      map.addLayer({
+        id: "country-fills",
+        type: "fill",
+        source: "countries",
+        paint: {
+          "fill-color": ["get", "strengthColor"],
+          "fill-opacity": [
+            "interpolate",
+            ["linear"],
+            ["zoom"],
+            0,
+            0.64,
+            3,
+            0.55,
+            6,
+            0.33,
+            9,
+            0.14
+          ]
+        }
+      });
+
+      map.addLayer({
+        id: "country-borders",
+        type: "line",
+        source: "countries",
+        paint: {
+          "line-color": "rgba(255,255,255,.55)",
+          "line-width": [
+            "interpolate",
+            ["linear"],
+            ["zoom"],
+            0,
+            0.35,
+            4,
+            0.7,
+            8,
+            1.4
+          ],
+          "line-opacity": [
+            "interpolate",
+            ["linear"],
+            ["zoom"],
+            0,
+            0.38,
+            8,
+            0.72
+          ]
+        }
+      });
+
+      map.on("click", "country-fills", (e) => {
+        const f = e.features && e.features[0];
+        if (!f) return;
+
+        const name = f.properties.name || "Unknown country";
+        selectedText.textContent =
+          `${name} · ${f.properties.status} · GPT ${f.properties.strength}`;
+        selectedText2.textContent =
+          `${name} · ${f.properties.status} · GPT ${f.properties.strength}`;
+
+        if (isLandscape()) {
+          document.getElementById("rightCommand").classList.add("open");
+        } else {
+          document.getElementById("commandDrawer").classList.add("open");
+        }
+      });
+
+      map.on("mouseenter", "country-fills", () => {
+        map.getCanvas().style.cursor = "pointer";
+      });
+
+      map.on("mouseleave", "country-fills", () => {
+        map.getCanvas().style.cursor = "";
+      });
+    }
+
+    function decorateFeature(feature) {
+      const props = feature.properties || {};
+      const name = props.name || props.NAME || props.admin || "Unknown";
+      props.name = name;
+
+      const center = featureCenter(feature);
+      const continent = continentFromLonLat(center[0], center[1], name);
+
+      const status = getStatus(name);
+      const strength = strengthScores[name] || defaultStrength(continent, status);
+      props.status = status;
+      props.strength = strength;
+      props.strengthColor = strengthColor(strength);
+      props.politicalColor = politicalColor(name, continent, status);
+
+      feature.properties = props;
+    }
+
+    function getStatus(name) {
+      if (axis.has(name)) return "Axis";
+      if (allies.has(name)) return "Allied";
+      if (name === "Russia" || name === "Russian Federation") return "USSR";
+      if (neutrals.has(name)) return "Neutral";
+      return "Regional";
+    }
+
+    function defaultStrength(continent, status) {
+      if (status === "Neutral") return 2;
+      if (status === "Regional") {
+        if (continent === "europe" || continent === "asia") return 5;
+        return 3;
+      }
+      return 8;
+    }
+
+    function strengthColor(score) {
+      if (score >= 18) return "#006d2c";
+      if (score >= 15) return "#31a354";
+      if (score >= 10) return "#74c476";
+      if (score >= 5) return "#a1d99b";
+      return "#e5f5e0";
+    }
+
+    function politicalColor(name, continent, status) {
+      if (status === "Axis") {
+        if (name === "Germany") return "#b54b45";
+        if (name === "Italy") return "#a35c4b";
+        if (name === "Japan") return "#c25a50";
+        return "#b54b45";
+      }
+
+      if (status === "Allied") {
+        if (name === "United States of America" || name === "United States") return "#69a96a";
+        if (name === "United Kingdom") return "#5f9fc9";
+        if (name === "Canada") return "#7ab96f";
+        if (name === "Australia") return "#80bf86";
+        if (name === "France") return "#72a7d4";
+        if (name === "China") return "#8fbb72";
+        if (name === "India") return "#91bf75";
+        return "#72a7d4";
+      }
+
+      if (status === "USSR") return "#d08a3b";
+
+      if (status === "Neutral") {
+        return varyColor(continentBase.neutral, hash(name) % 13 - 6);
+      }
+
+      return varyColor(continentBase[continent] || "#9ca3af", hash(name) % 15 - 7);
+    }
+
+    function continentFromLonLat(lon, lat, name) {
+      if (name === "Australia" || name === "New Zealand") return "oceania";
+      if (lat < -8 && lon > 110) return "oceania";
+      if (lon >= -170 && lon <= -25 && lat >= 8) return "northAmerica";
+      if (lon >= -90 && lon <= -30 && lat < 15) return "southAmerica";
+      if (lon >= -25 && lon <= 55 && lat >= -38 && lat <= 38) return "africa";
+      if (lon >= -25 && lon <= 45 && lat > 35) return "europe";
+      return "asia";
+    }
+
+    function featureCenter(feature) {
+      const coords = [];
+      collectCoords(feature.geometry.coordinates, coords);
+      let minLon = Infinity;
+      let maxLon = -Infinity;
+      let minLat = Infinity;
+      let maxLat = -Infinity;
+
+      coords.forEach((p) => {
+        minLon = Math.min(minLon, p[0]);
+        maxLon = Math.max(maxLon, p[0]);
+        minLat = Math.min(minLat, p[1]);
+        maxLat = Math.max(maxLat, p[1]);
+      });
+
+      return [(minLon + maxLon) / 2, (minLat + maxLat) / 2];
+    }
+
+    function collectCoords(node, out) {
+      if (!Array.isArray(node)) return;
+      if (typeof node[0] === "number" && typeof node[1] === "number") {
+        out.push(node);
+        return;
+      }
+      node.forEach((child) => collectCoords(child, out));
+    }
+
+    function hash(text) {
+      let h = 0;
+      for (let i = 0; i < text.length; i++) {
+        h = (h << 5) - h + text.charCodeAt(i);
+        h |= 0;
+      }
+      return Math.abs(h);
+    }
+
+    function varyColor(hex, amount) {
+      const n = parseInt(hex.slice(1), 16);
+      let r = (n >> 16) + amount;
+      let g = ((n >> 8) & 255) + amount;
+      let b = (n & 255) + amount;
+
+      r = Math.max(0, Math.min(255, r));
+      g = Math.max(0, Math.min(255, g));
+      b = Math.max(0, Math.min(255, b));
+
+      return "#" + [r, g, b]
+        .map((x) => x.toString(16).padStart(2, "0"))
+        .join("");
+    }
+
+    function createPieceMarkers() {
+      countryMarkers = powerMarkers.map((country) => {
+        const el = document.createElement("div");
+        el.className = "pieceMarker";
+        el.dataset.country = country.name;
+        el.innerHTML = markerHtml(country);
+
+        el.addEventListener("click", () => {
+          const text =
+            `${country.name} · GPT ${country.gpt} · ${country.pieces} pieces`;
+          selectedText.textContent = text;
+          selectedText2.textContent = text;
+
+          if (isLandscape()) {
+            document.getElementById("rightCommand").classList.add("open");
+          } else {
+            document.getElementById("commandDrawer").classList.add("open");
+          }
+        });
+
+        const marker = new maplibregl.Marker({
+          element: el,
+          anchor: "center"
+        })
+          .setLngLat([country.lon, country.lat])
+          .addTo(map);
+
+        return { marker, country, element: el };
+      });
+    }
+
+    function markerHtml(country) {
+      return `
+        <div class="coin c3"></div>
+        <div class="coin c2"></div>
+        <div class="coin"></div>
+        ${iconSvg(country.type, country.colour)}
+        <div class="count">${country.pieces}</div>
+        <div class="markerName">${country.label}</div>
+      `;
+    }
+
+    function iconSvg(type, colour) {
+      if (type === "tank") {
+        return `
+          <svg class="unitIcon" viewBox="0 0 64 64">
+            <path fill="${colour}" d="M8 42h48v8H8z"/>
+            <path fill="#18181b" d="M18 32h26l8 10H12z"/>
+            <path fill="#111" d="M27 22h18v10H27z"/>
+            <circle cx="18" cy="52" r="5" fill="#111"/>
+            <circle cx="32" cy="52" r="5" fill="#111"/>
+            <circle cx="46" cy="52" r="5" fill="#111"/>
+          </svg>`;
+      }
+
+      if (type === "air") {
+        return `
+          <svg class="unitIcon" viewBox="0 0 64 64">
+            <path fill="${colour}" d="M4 35l26-8V10h7l5 14 18-5v8l-18 9-5 18h-7V39L4 44z"/>
+          </svg>`;
+      }
+
+      if (type === "infantry") {
+        return `
+          <svg class="unitIcon" viewBox="0 0 64 64">
+            <path fill="${colour}" d="M31 6c9 0 16 7 16 16v9h5v27H12V31h5v-9c0-9 6-16 14-16z"/>
+            <path fill="#5c1111" d="M20 30h24v8H20z"/>
+          </svg>`;
+      }
+
+      if (type === "navy" || type === "navyBlue") {
+        return `
+          <svg class="unitIcon" viewBox="0 0 64 64">
+            <path fill="${colour}" d="M7 41c14-10 33-10 50 0l-5 10H12z"/>
+            <path fill="#172554" d="M23 23h18l10 18H13z"/>
+            <path fill="#111" d="M29 11h6v15h-6z"/>
+          </svg>`;
+      }
+
+      return `
+        <svg class="unitIcon" viewBox="0 0 64 64">
+          <path fill="${colour}" d="M32 8l8 18 20 2-15 13 5 19-18-10-18 10 5-19L4 28l20-2z"/>
+        </svg>`;
+    }
+
+    function updateUiState() {
+      const zoom = map.getZoom();
+      const piecesVisible = forcePieces || zoom >= 4.15;
+      const surfaceMode = zoom >= 6;
+
+      app.classList.toggle("piecesVisible", piecesVisible);
+      app.classList.toggle("surfaceMode", surfaceMode);
+
+      if (surfaceMode) {
+        statusPill.textContent =
+          "Surface / terrain zoom: stacked pieces active.";
+      } else if (piecesVisible) {
+        statusPill.textContent =
+          "Operational zoom: stacked pieces active. Tap a stack.";
+      } else {
+        statusPill.textContent =
+          "Space overview: zoom toward terrain to reveal pieces.";
+      }
+    }
+
+    function setColourMode(nextMode) {
+      colourMode = nextMode;
+
+      if (!map.getLayer("country-fills")) return;
+
+      if (colourMode === "strength") {
+        map.setPaintProperty("country-fills", "fill-color", [
+          "get",
+          "strengthColor"
+        ]);
+        modeText.textContent = "GPT strength colour mode";
+        statusText.textContent =
+          "GPT strength mode: darker green means stronger country power.";
+      } else {
+        map.setPaintProperty("country-fills", "fill-color", [
+          "get",
+          "politicalColor"
+        ]);
+        modeText.textContent = "Political / neutral country mode";
+        statusText.textContent =
+          "Political mode: major powers use faction colours; neutral countries are cream/yellow.";
+      }
+    }
+
+    function toggleColourMode() {
+      setColourMode(colourMode === "strength" ? "political" : "strength");
+    }
+
+    function fitGlobe() {
+      forcePieces = false;
+      map.easeTo({
+        center: [0, 20],
+        zoom: 1.15,
+        pitch: 0,
+        bearing: 0,
+        duration: 900,
+        essential: true
+      });
+    }
+
+    function jumpToCountry(name) {
+      const country = powerMarkers.find((x) => x.name === name);
+      if (!country) return;
+
+      forcePieces = true;
+
+      map.flyTo({
+        center: [country.lon, country.lat],
+        zoom: country.zoom,
+        pitch: 48,
+        bearing: 0,
+        speed: 0.75,
+        curve: 1.45,
+        essential: true
+      });
+
+      const text =
+        `${country.name} · GPT ${country.gpt} · ${country.pieces} pieces`;
+      selectedText.textContent = text;
+      selectedText2.textContent = text;
+    }
+
+    function zoomBy(delta) {
+      map.easeTo({
+        zoom: Math.max(map.getMinZoom(), Math.min(map.getMaxZoom(), map.getZoom() + delta)),
+        duration: 320,
+        essential: true
+      });
+    }
+
+    function isLandscape() {
+      return window.innerWidth > window.innerHeight;
+    }
+
+    map.on("zoom", updateUiState);
+    map.on("move", updateUiState);
+    map.on("rotate", updateUiState);
+    map.on("pitch", updateUiState);
+
+    document.getElementById("zoomInBtn").addEventListener("click", () => zoomBy(1));
+    document.getElementById("zoomOutBtn").addEventListener("click", () => zoomBy(-1));
+
+    document.getElementById("fitBtn").addEventListener("click", fitGlobe);
+    document.getElementById("fitBtn2").addEventListener("click", fitGlobe);
+
+    document.getElementById("modeBtn").addEventListener("click", toggleColourMode);
+    document.getElementById("modeBtn2").addEventListener("click", toggleColourMode);
+
+    document.getElementById("piecesBtn").addEventListener("click", () => {
+      forcePieces = !forcePieces;
+      if (forcePieces && map.getZoom() < 4.15) {
+        map.easeTo({ zoom: 4.2, duration: 400, essential: true });
+      }
+      updateUiState();
+    });
+
+    document.getElementById("piecesBtn2").addEventListener("click", () => {
+      forcePieces = !forcePieces;
+      if (forcePieces && map.getZoom() < 4.15) {
+        map.easeTo({ zoom: 4.2, duration: 400, essential: true });
+      }
+      updateUiState();
+    });
+
+    document.querySelectorAll("[data-country]").forEach((button) => {
+      button.addEventListener("click", () => {
+        jumpToCountry(button.dataset.country);
+      });
+    });
+
+    document.getElementById("commandHandle").addEventListener("click", () => {
+      document.getElementById("commandDrawer").classList.toggle("open");
+    });
+
+    document.getElementById("leftTab").addEventListener("click", () => {
+      document.getElementById("leftHud").classList.toggle("open");
+    });
+
+    document.getElementById("rightTab").addEventListener("click", () => {
+      document.getElementById("rightCommand").classList.toggle("open");
+    });
+
+    window.addEventListener("orientationchange", () => {
+      setTimeout(() => {
+        map.resize();
+        updateUiState();
+      }, 300);
+    });
+
+    window.addEventListener("resize", () => {
+      map.resize();
+      updateUiState();
+    });
+  </script>
+</body>
+</html>
